@@ -131,9 +131,10 @@ const E={
  plant:{name:'Plant',type:'Life · growing',color:'#70b65c',phase:'solid',density:7},
  saltWater:{name:'Salt water',type:'Liquid · saline',color:'#397ba8',phase:'liquid',density:4},
  algae:{name:'Algae',type:'Life · aquatic',color:'#4cbd75',phase:'solid',density:7},
- tardigrade:{name:'Tardigrade',type:'Life · microscopic animal',color:'#e6a4b9',phase:'solid',density:6}
+ tardigrade:{name:'Tardigrade',type:'Life · microscopic animal',color:'#e6a4b9',phase:'solid',density:6},
+ organicRemains:{name:'Organic remains',type:'Powder · organic',color:'#79502f',phase:'powder',density:5}
 };
-const groups={solids:['sand','stone','wood','salt','ice','metal','filter'],liquids:['water','saltWater','oil','acid','lava','staticLava','moltenMetal'],gases:['steam','smoke'],special:['fire','plant','algae','tardigrade']};
+const groups={solids:['sand','stone','wood','salt','organicRemains','ice','metal','filter'],liquids:['water','saltWater','oil','acid','lava','staticLava','moltenMetal'],gases:['steam','smoke'],special:['fire','plant','algae','tardigrade']};
 let grid=new Uint8Array(W*H),life=new Uint16Array(W*H),burn=new Uint16Array(W*H),algaeBirths=new Uint8Array(W*H),tardigradeHunger=new Uint16Array(W*H),saltLevel=new Float32Array(W*H),selected='sand',brush=4,paused=false,tool='paint',density=100,frame=0,last=performance.now(),fps=60,painting=false,mouse={x:0,y:0};
 const ids=Object.keys(E),code={};ids.forEach((k,i)=>code[k]=i);const names=ids;
 const idx=(x,y)=>y*W+x,inside=(x,y)=>x>=0&&x<W&&y>=0&&y<H;
@@ -142,6 +143,7 @@ function setupPalette(){for(const [group,items] of Object.entries(groups)){const
 function choose(k){selected=k;tool='paint';document.querySelectorAll('.element').forEach(b=>b.classList.toggle('active',b.dataset.element===k));document.querySelectorAll('.tool-btn').forEach(b=>b.classList.remove('on'));document.getElementById('paint').classList.add('on');document.getElementById('preview').style.background=color(k);document.getElementById('selectedName').textContent=E[k].name.toUpperCase();document.getElementById('selectedType').textContent=E[k].type}
 function put(x,y,k){if(!inside(x,y))return;const p=idx(x,y);grid[p]=code[k];saltLevel[p]=k==='saltWater'?255:0;tardigradeHunger[p]=0;life[p]=k==='fire'?30+Math.random()*35:(k==='plant'||k==='algae')?1:k==='moltenMetal'?900+Math.random()*300:0;burn[p]=0;algaeBirths[p]=0}
 function ignite(p,duration=100){if(burn[p]===0)burn[p]=duration+Math.random()*35}
+function makeRemains(p){grid[p]=code.organicRemains;life[p]=0;burn[p]=0;saltLevel[p]=0;algaeBirths[p]=0;tardigradeHunger[p]=0}
 function paintPriority(k){if(!k||k==='empty')return 0;const phase=E[k].phase;return phase==='solid'||phase==='powder'?3:phase==='liquid'?2:1}
 function canPaintAt(p,k){const existing=names[grid[p]];return !existing||existing==='empty'||paintPriority(k)>=paintPriority(existing)}
 function paintAt(x,y){if((selected==='plant'||selected==='algae'||selected==='tardigrade'||selected==='filter')&&tool==='paint'){if(inside(x,y)&&Math.random()*100<=density){const p=idx(x,y);if(canPaintAt(p,selected))put(x,y,selected)}return}const radius=brush/2;for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){if(dx*dx+dy*dy>radius*radius+1||Math.random()*100>density)continue;const xx=x+dx,yy=y+dy;if(!inside(xx,yy))continue;if(tool==='erase')put(xx,yy,'empty');else if(tool==='sample'){const k=names[grid[idx(xx,yy)]];if(k&&k!=='empty')choose(k);tool='paint';return}else{const p=idx(xx,yy);if(canPaintAt(p,selected))put(xx,yy,selected)}}}
@@ -159,13 +161,13 @@ function updateCell(x,y){const p=idx(x,y),k=names[grid[p]];if(!k||k==='empty'||k
 if(k==='water'||k==='saltWater')mixSalinity(x,y,p);
 if(k==='staticLava'){for(const [dx,dy] of [[0,-1],[1,0],[-1,0],[0,1]]){const nx=x+dx,ny=y+dy;if(!inside(nx,ny))continue;const q=idx(nx,ny),v=names[grid[q]];if(v==='water'){grid[q]=code.steam;life[q]=0;continue}if(v==='wood'||v==='plant'||v==='oil')ignite(q,115);if(v==='metal'){grid[q]=code.moltenMetal;life[q]=900+Math.floor(Math.random()*300)}}return}
 if(k==='algae'){
-if(['fire','lava','staticLava','moltenMetal','acid'].some(v=>{for(const [dx,dy] of [[0,-1],[1,0],[-1,0],[0,1]]){const nx=x+dx,ny=y+dy;if(inside(nx,ny)&&names[grid[idx(nx,ny)]]===v)return true}return false})){grid[p]=0;life[p]=0;return}
+const hot=['fire','lava','staticLava','moltenMetal'];let calcined=false,acidNearby=false;for(const [dx,dy] of [[0,-1],[1,0],[-1,0],[0,1]]){const nx=x+dx,ny=y+dy;if(!inside(nx,ny))continue;const v=names[grid[idx(nx,ny)]];if(hot.includes(v))calcined=true;if(v==='acid')acidNearby=true}if(calcined){grid[p]=0;life[p]=0;return}if(acidNearby){makeRemains(p);return}
 if(life[p]===1){const below=y+1;if(inside(x,below)){const q=idx(x,below),v=names[grid[q]];if(v==='empty'){move(x,y,x,below);return}if(v==='water'||v==='saltWater'){swap(p,q);life[q]=1;return}}let wet=false;for(const [dx,dy] of [[0,-1],[1,0],[-1,0],[0,1]]){const nx=x+dx,ny=y+dy;if(inside(nx,ny)&&['water','saltWater'].includes(names[grid[idx(nx,ny)]]))wet=true}if(!wet){grid[p]=0;life[p]=0;return}life[p]=0}
-const dirs=[[0,-1],[1,0],[0,1],[-1,0]];let wet=false;for(const [dx,dy] of dirs){const nx=x+dx,ny=y+dy;if(inside(nx,ny)&&['water','saltWater'].includes(names[grid[idx(nx,ny)]]))wet=true}if(!wet){grid[p]=0;return}if(algaeBirths[p]<3&&frame%180===p%180&&Math.random()<.25){const options=dirs.map(([dx,dy])=>[x+dx,y+dy]).filter(([nx,ny])=>inside(nx,ny)&&['water','saltWater'].includes(names[grid[idx(nx,ny)]]));if(options.length){const [gx,gy]=options[Math.floor(Math.random()*options.length)];put(gx,gy,'algae');life[idx(gx,gy)]=0;algaeBirths[p]++}}return}
+const dirs=[[0,-1],[1,0],[0,1],[-1,0]];let wet=false;for(const [dx,dy] of dirs){const nx=x+dx,ny=y+dy;if(inside(nx,ny)&&['water','saltWater'].includes(names[grid[idx(nx,ny)]]))wet=true}if(!wet){makeRemains(p);return}const organicDirs=[[0,-1],[1,0],[0,1],[-1,0]];for(const [dx,dy] of organicDirs){const nx=x+dx,ny=y+dy;if(!inside(nx,ny))continue;const q=idx(nx,ny);if(grid[q]===code.organicRemains){const grow=organicDirs.map(([ax,ay])=>[x+ax,y+ay]).filter(([gx,gy])=>inside(gx,gy)&&grid[idx(gx,gy)]===0);if(grow.length){const [gx,gy]=grow[Math.floor(Math.random()*grow.length)];grid[q]=0;life[q]=0;put(gx,gy,'algae');life[idx(gx,gy)]=0;algaeBirths[p]=Math.min(3,algaeBirths[p]+1);return}}}if(algaeBirths[p]<3&&frame%180===p%180&&Math.random()<.25){const options=dirs.map(([dx,dy])=>[x+dx,y+dy]).filter(([nx,ny])=>inside(nx,ny)&&['water','saltWater'].includes(names[grid[idx(nx,ny)]]));if(options.length){const [gx,gy]=options[Math.floor(Math.random()*options.length)];put(gx,gy,'algae');life[idx(gx,gy)]=0;algaeBirths[p]++}}return}
 if(k==='tardigrade'){
 tardigradeHunger[p]++;
-if(tardigradeHunger[p]>=3600){grid[p]=0;life[p]=0;tardigradeHunger[p]=0;return}
-for(const [dx,dy] of [[0,0],[0,-1],[1,0],[-1,0],[0,1]]){const nx=x+dx,ny=y+dy;if(inside(nx,ny)&&['fire','lava','staticLava','moltenMetal','acid'].includes(names[grid[idx(nx,ny)]])){grid[p]=0;life[p]=0;tardigradeHunger[p]=0;return}}
+if(tardigradeHunger[p]>=3600){makeRemains(p);return}
+for(const [dx,dy] of [[0,0],[0,-1],[1,0],[-1,0],[0,1]]){const nx=x+dx,ny=y+dy;if(!inside(nx,ny))continue;const v=names[grid[idx(nx,ny)]];if(['fire','lava','staticLava','moltenMetal'].includes(v)){grid[p]=0;life[p]=0;tardigradeHunger[p]=0;return}if(v==='acid'){makeRemains(p);return}}
 let wet=false,salty=false,food=null,foodDist=999,pop=0;
 for(let dy=-8;dy<=8;dy++)for(let dx=-8;dx<=8;dx++){
 if(!inside(x+dx,y+dy))continue;
@@ -175,7 +177,7 @@ if(v==='saltWater'&&Math.abs(dx)<=1&&Math.abs(dy)<=1)salty=true;
 if(tardigradeHunger[p]>=1800&&v==='algae'&&dist<foodDist){food=q;foodDist=dist}
 if(v==='tardigrade'&&dist<=36)pop++
 }
-if(salty){grid[p]=0;life[p]=0;tardigradeHunger[p]=0;return}
+if(salty){makeRemains(p);return}
 if(!wet){
 life[p]=1;
 const down=y+1,side=Math.random()<.5?-1:1;
@@ -188,7 +190,7 @@ if(move(x,y,x+side,y+1)||move(x,y,x-side,y+1))return;
 return
 }
 life[p]=0;
-if(pop>10&&Math.random()<.008){grid[p]=0;tardigradeHunger[p]=0;return}
+if(pop>10&&Math.random()<.008){makeRemains(p);return}
 if(tardigradeHunger[p]>=1800&&food!==null&&foodDist<=2){
 grid[food]=0;life[food]=0;burn[food]=0;algaeBirths[food]=0;
 tardigradeHunger[p]=0;
@@ -247,7 +249,7 @@ if(k==='moltenMetal'){if(life[p]>0)life[p]--;if(life[p]===0){grid[p]=code.metal;
 if(k==='fire'){if(life[p]>0)life[p]--;else{grid[p]=code.smoke;return}for(const [dx,dy] of [[0,-1],[1,0],[-1,0],[0,1]]){const nx=x+dx,ny=y+dy;if(!inside(nx,ny))continue;const q=idx(nx,ny),v=names[grid[q]];if((v==='wood'||v==='plant'||v==='oil')&&Math.random()<.09)ignite(q,95);else if(v==='water'){grid[p]=code.steam;life[p]=0;return}}if(Math.random()<.25)move(x,y,x+(Math.random()<.5?-1:1),y-1);return}
 if(k==='steam'||k==='smoke'){if(k==='steam'&&y===0){grid[p]=code.water;life[p]=0;return}const dirs=Math.random()<.5?[-1,1]:[1,-1];if(k==='smoke'&&Math.random()<.006){grid[p]=0;return}const riseChance=k==='steam'?.22:.10;if(Math.random()<riseChance){for(const [dx,dy] of [[0,-1],[dirs[0],-1],[dirs[1],-1]]){const nx=x+dx,ny=y+dy;if(!inside(nx,ny))continue;const q=idx(nx,ny),target=names[grid[q]];if(target==='empty'||(target&&E[target]?.phase==='gas')){if(move(x,y,nx,ny))return}else if(['water','saltWater','oil','acid','lava','moltenMetal'].includes(target)){swap(p,q);return}}}if(Math.random()<.035)move(x,y,x+dirs[0],y);return}
 for(const [dx,dy] of [[0,-1],[1,0],[-1,0],[0,1]]){const nx=x+dx,ny=y+dy;if(!inside(nx,ny))continue;const q=idx(nx,ny),v=names[grid[q]];if(k==='water'&&v==='moltenMetal'){grid[q]=code.metal;life[q]=0;grid[p]=code.steam;life[p]=0;return}if(k==='moltenMetal'&&v==='water'){grid[p]=code.metal;life[p]=0;grid[q]=code.steam;life[q]=0;return}if(k==='water'&&v==='lava'){grid[q]=code.stone;grid[p]=code.steam;return}if(k==='lava'&&v==='metal'){grid[q]=code.moltenMetal;life[q]=900+Math.floor(Math.random()*300);continue}if(k==='lava'&&v==='water'){grid[p]=code.stone;grid[q]=code.steam;return}if(k==='acid'&&['wood','plant','metal','stone'].includes(v)){grid[q]=code.smoke;return}if(k==='lava'&&['wood','plant','oil'].includes(v)){ignite(q,115);continue}if(k==='steam'&&v==='ice'){grid[q]=code.water;return}if(k==='salt'&&v==='water'){grid[q]=code.saltWater;life[q]=0;grid[p]=0;return}}const down=y+1,side=Math.random()<.5?-1:1;
-if(k==='sand'||k==='salt'){if(move(x,y,x,down)||move(x,y,x+side,down)||move(x,y,x-side,down))return;const below=inside(x,y+1)?names[grid[idx(x,y+1)]]:'empty';if(below==='water'||below==='oil'){swap(p,idx(x,y+1));return}return}
+if(k==='sand'||k==='salt'||k==='organicRemains'){if(move(x,y,x,down)||move(x,y,x+side,down)||move(x,y,x-side,down))return;const below=inside(x,y+1)?names[grid[idx(x,y+1)]]:'empty';if(below==='water'||below==='oil'){swap(p,idx(x,y+1));return}return}
 if(k==='water'||k==='saltWater'||k==='oil'||k==='acid'||k==='lava'||k==='moltenMetal'){const below=inside(x,down)?names[grid[idx(x,down)]]:'empty';if(below!=='empty'&&['water','saltWater','oil','acid','lava','moltenMetal'].includes(below)){if((k==='water'&&below==='lava')||(k==='lava'&&below==='water')){grid[idx(x,down)]=code.stone;grid[p]=0;return}if(E[k].density>E[below].density){swap(p,idx(x,down));return}}
 if(move(x,y,x,down)||move(x,y,x+side,down)||move(x,y,x-side,down))return;
 const spread=k==='lava'?1:3;for(let s=0;s<spread;s++){const d=Math.random()<.5?-1:1;if(move(x,y,x+d,y))return}if(k==='lava'&&Math.random()<.025){for(const [dx,dy] of [[0,-1],[1,0],[-1,0]]){if(inside(x+dx,y+dy)&&grid[idx(x+dx,y+dy)]===code.water){grid[idx(x+dx,y+dy)]=code.steam}}}return}
@@ -258,7 +260,7 @@ function mixSalinity(x,y,p){for(const [dx,dy] of [[1,0],[0,1]]){const nx=x+dx,ny
 function tick(){const dir=Math.random()<.5?1:-1;for(let y=H-1;y>=0;y--){if(dir===1){for(let x=0;x<W;x++)updateCell(x,y)}else{for(let x=W-1;x>=0;x--)updateCell(x,y)}}frame++}
 function render(){const img=ctx.createImageData(W,H),d=img.data;let count=0;for(let i=0;i<grid.length;i++){const k=names[grid[i]];let c=hex(burn[i]>0&&frame%6<3?'#f28a3d':color(k));if(burn[i]===0&&(k==='water'||k==='saltWater')){const fresh=hex(E.water.color),salty=hex(E.saltWater.color),t=Math.max(0,Math.min(1,saltLevel[i]/255));c=fresh.map((v,j)=>v+(salty[j]-v)*t)}const shade=tone(k,i);let o=i*4;d[o]=Math.min(255,c[0]*shade);d[o+1]=Math.min(255,c[1]*shade);d[o+2]=Math.min(255,c[2]*shade);d[o+3]=255;if(grid[i])count++}ctx.putImageData(img,0,0);document.getElementById('particles').textContent=count.toLocaleString();document.getElementById('fps').textContent=fps;document.getElementById('state').textContent=paused?'Paused':'Running'}
 function hex(h){return [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)]}
-function tone(k,i){if(!k||k==='empty')return 1;let amount=0;if(['sand','salt','stone','wood'].includes(k))amount=0.13;if(amount===0)return 1;let n=(Math.imul(i+1,374761393)+Math.imul(code[k]+11,668265263))|0;n=Math.imul(n^(n>>>13),1274126177);n^=n>>>16;return 1+(((n>>>0)%2001)/1000-1)*amount}
+function tone(k,i){if(!k||k==='empty')return 1;let amount=0;if(['sand','salt','stone','wood'].includes(k))amount=0.13;else if(k==='water'||k==='saltWater')amount=0.045;if(amount===0)return 1;let n=(Math.imul(i+1,374761393)+Math.imul(code[k]+11,668265263))|0;n=Math.imul(n^(n>>>13),1274126177);n^=n>>>16;return 1+(((n>>>0)%2001)/1000-1)*amount}
 function loop(now){if(!paused){tick();if(frame%2===0)render()}if(now-last>=500){fps=Math.round(1000/(now-last)*2);last=now}requestAnimationFrame(loop)}
 function position(e){const r=canvas.getBoundingClientRect();const px=Math.max(0,Math.min(1-Number.EPSILON,(e.clientX-r.left)/r.width));const py=Math.max(0,Math.min(1-Number.EPSILON,(e.clientY-r.top)/r.height));return {x:Math.floor(px*W),y:Math.floor(py*H)}}
 canvas.addEventListener('pointerdown',e=>{painting=true;canvas.setPointerCapture(e.pointerId);mouse=position(e);paintAt(mouse.x,mouse.y);render()});canvas.addEventListener('pointermove',e=>{if(!painting)return;const p=position(e);const dx=p.x-mouse.x,dy=p.y-mouse.y,steps=Math.max(Math.abs(dx),Math.abs(dy),1);for(let i=1;i<=steps;i++)paintAt(Math.round(mouse.x+dx*i/steps),Math.round(mouse.y+dy*i/steps));mouse=p});canvas.addEventListener('pointerup',()=>painting=false);canvas.addEventListener('pointercancel',()=>painting=false);canvas.addEventListener('contextmenu',e=>e.preventDefault());
